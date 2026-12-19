@@ -13,6 +13,22 @@ class HeaderTests(unittest.TestCase):
         result = check_table(html, "|Net cost|\r\n|---|\r\n|10\u2028EUR|")
         self.assertEqual(result.rows, [["10 EUR"]])
 
+    def test_markdown_line_breaks_cannot_be_folded_into_a_cell(self):
+        html = table("<tr><th>A</th></tr>", "<tr><td>10 EUR</td></tr>")
+        for newline in ("\n", "\r\n", "\r"):
+            with self.subTest(newline=newline):
+                markdown = newline.join(["|A|", "|---|", "|10 EUR|"])
+                self.assertEqual(check_table(html, markdown).rows, [["10 EUR"]])
+                with self.assertRaisesRegex(NeedsReview, "unsupported_markdown"):
+                    check_table(html, markdown.replace("10 EUR", "10" + newline + "EUR"))
+
+    def test_html_break_variants_preserve_both_parts_of_a_label(self):
+        for tag in ("<br>", "<br/>", "<BR />"):
+            with self.subTest(tag=tag):
+                html = table(f"<tr><th>Cost{tag}USD</th></tr>", "<tr><td>5</td></tr>")
+                result = check_table(html, "|Cost USD|\n|---|\n|5|")
+                self.assertEqual(result.columns, [("Cost USD",)])
+
     def test_three_levels_preserve_distinct_equal_labels(self):
         html = table(
             '<tr><td rowspan="3">Part</td><td colspan="2">2025</td></tr>'
@@ -46,6 +62,15 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(
             result.body_spans, [{"row": 0, "column": 0, "rowspan": 2, "colspan": 2}]
         )
+
+    def test_mismatch_inside_a_merged_body_cell_is_checked_before_collapsing(self):
+        html = table(
+            "<tr><th>A</th><th>B</th></tr>",
+            '<tr><td rowspan="2" colspan="2">17</td></tr><tr></tr>',
+        )
+        with self.assertRaisesRegex(NeedsReview, "body_mismatch") as caught:
+            check_table(html, "|A|B|\n|---|---|\n|17|17|\n|17|71|")
+        self.assertEqual(caught.exception.position, {"row": 1, "column": 1})
 
     def test_a_nested_table_is_not_an_extra_header_level(self):
         nested = table("<tr><th>X</th></tr>", "<tr><td>1</td></tr>")

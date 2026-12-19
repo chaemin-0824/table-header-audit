@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -16,7 +17,7 @@ def _category(element: dict) -> str:
     return value.strip().lower()
 
 
-def _context(elements: list[dict], index: int, categories: tuple[str, ...]) -> str:
+def _context_text(elements: list[dict], index: int, categories: tuple[str, ...]) -> str:
     if not 0 <= index < len(elements):
         return ""
     element = elements[index]
@@ -31,7 +32,7 @@ def _context(elements: list[dict], index: int, categories: tuple[str, ...]) -> s
     return ""
 
 
-def _check(elements: list[dict], index: int, preview: bool) -> dict:
+def _audit_table_element(elements: list[dict], index: int, *, preview: bool) -> dict:
     content = elements[index].get("content")
     if not isinstance(content, dict):
         raise NeedsReview("missing_content")
@@ -44,17 +45,17 @@ def _check(elements: list[dict], index: int, preview: bool) -> dict:
 
     # A merged heading may cover two different body columns. Keeping their
     # positions is essential even if both have exactly the same name.
-    counts = Counter(table.columns)
-    repeated = [i for i, path in enumerate(table.columns) if counts[path] > 1]
+    path_counts = Counter(table.columns)
+    repeated_columns = [i for i, path in enumerate(table.columns) if path_counts[path] > 1]
     result = {
         "status": "single_header" if table.header_rows == 1 else "aligned",
         "header_rows": table.header_rows,
         "body_rows": len(table.rows),
     }
-    if repeated:
-        result.update(status="review", reason="repeated_columns", repeated_columns=repeated)
+    if repeated_columns:
+        result.update(status="review", reason="repeated_columns", repeated_columns=repeated_columns)
     if preview:
-        caption = _context(elements, index - 1, ("caption",))
+        caption = _context_text(elements, index - 1, ("caption",))
         if caption and index >= 2 and _category(elements[index - 2]) in (
             "table", "figure", "image", "chart"
         ):
@@ -64,7 +65,7 @@ def _check(elements: list[dict], index: int, preview: bool) -> dict:
             "columns": table.columns,
             "rows": table.rows,
             "body_spans": table.body_spans,
-            "following": _context(elements, index + 1, ("paragraph", "list")),
+            "following": _context_text(elements, index + 1, ("paragraph", "list")),
         }
     return result
 
@@ -76,14 +77,14 @@ def audit(cache: dict, *, preview: bool = False) -> dict:
     failures = cache.get("failed_pages", [])
     if not isinstance(failures, list):
         raise ValueError("Expected a failed_pages array")
-    seen = set()
+    seen_pages = set()
     for record in cache["pages"] + failures:
         if not isinstance(record, dict):
             raise ValueError("Each pages or failed_pages entry must be an object with a page number")
         page = record.get("page")
-        if type(page) is not int or page < 1 or page in seen:
+        if type(page) is not int or page < 1 or page in seen_pages:
             raise ValueError("Expected unique positive page numbers")
-        seen.add(page)
+        seen_pages.add(page)
 
     tables = []
     for record in cache["pages"]:
@@ -94,7 +95,7 @@ def audit(cache: dict, *, preview: bool = False) -> dict:
             if _category(element) != "table":
                 continue
             try:
-                result = _check(elements, index, preview)
+                result = _audit_table_element(elements, index, preview=preview)
             except NeedsReview as exc:
                 result = {"status": "review", "reason": str(exc), **exc.position}
             tables.append({"page": record["page"], "element_index": index, **result})
@@ -115,6 +116,14 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
+def _finite_number(token: str) -> float:
+    # This also catches otherwise valid literals that overflow a float, e.g. 1e999.
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite numbers are unsupported")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path, help="UTF-8 JSON cache")
@@ -124,7 +133,10 @@ def main() -> int:
     args = parser.parse_args()
     try:
         cache = json.loads(
-            args.cache.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_fields
+            args.cache.read_text(encoding="utf-8-sig"),
+            object_pairs_hook=_unique_fields,
+            parse_constant=_finite_number,
+            parse_float=_finite_number,
         )
         result = audit(cache, preview=args.preview)
         output = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")

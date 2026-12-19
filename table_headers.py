@@ -36,7 +36,7 @@ def _span(cell: ET.Element, name: str) -> int:
     return int(value)
 
 
-def _grid(section: ET.Element) -> list[list[ET.Element]]:
+def _expand_spans(section: ET.Element) -> list[list[ET.Element]]:
     """Keep references to the original cells so a rowspan has one identity."""
     if not len(section):
         raise NeedsReview("empty_header" if section.tag == "thead" else "empty_body")
@@ -78,7 +78,7 @@ def _grid(section: ET.Element) -> list[list[ET.Element]]:
 def _sections(html: str) -> tuple[ET.Element, ET.Element]:
     # The cache may have a leading line break. Reject malformed fragments
     # instead of letting a forgiving HTML parser insert or move cells.
-    fragment = re.sub(r"<br\s*>", "<br/>", html, flags=re.IGNORECASE)
+    fragment = re.sub(r"<br\s*/?>", "<br/>", html, flags=re.IGNORECASE)
     try:
         root = ET.fromstring(f"<fragment>{fragment}</fragment>".replace("&nbsp;", "&#160;"))
     except (ET.ParseError, UnicodeEncodeError) as exc:
@@ -101,11 +101,13 @@ def _sections(html: str) -> tuple[ET.Element, ET.Element]:
 
 def _markdown_rows(markdown: str) -> list[list[str]]:
     """Read only the cache's pipe table dialect. Never infer missing cells."""
-    lines = [line.strip() for line in markdown.strip().replace("\r\n", "\n").split("\n")]
+    # Split CR, LF and CRLF, but keep Unicode separators within cell text.
+    lines = re.split(r"\r\n?|\n", markdown.strip())
     if len(lines) < 3 or r"\|" in markdown:
         raise NeedsReview("unsupported_markdown")
     rows = []
     for line in lines:
+        line = line.strip()
         if len(line) < 2 or not (line.startswith("|") and line.endswith("|")):
             raise NeedsReview("unsupported_markdown")
         rows.append([" ".join(cell.split()) for cell in line[1:-1].split("|")])
@@ -117,33 +119,35 @@ def _markdown_rows(markdown: str) -> list[list[str]]:
     return rows
 
 
-def _text(cell: ET.Element) -> str:
+def _normalized_cell_text(cell: ET.Element) -> str:
     return " ".join(" ".join(cell.itertext()).split())
 
 
 def check_table(html: str, markdown: str) -> Table:
     """Compare positions in both formats. Only the HTML defines header depth."""
     head, body = _sections(html)
-    headers = _grid(head)
-    values = _grid(body)
-    rows = _markdown_rows(markdown)
-    width = len(headers[0])
-    if len(values[0]) != width or len(rows) != len(headers) + len(values):
+    header_grid = _expand_spans(head)
+    body_grid = _expand_spans(body)
+    markdown_rows = _markdown_rows(markdown)
+    width = len(header_grid[0])
+    header_depth = len(header_grid)
+    if len(body_grid[0]) != width or len(markdown_rows) != header_depth + len(body_grid):
         raise NeedsReview("shape_mismatch")
 
     # A large span may occupy thousands of slots. Normalize once per source cell.
-    cell_text = cache(_text)
-    for i, (source, output) in enumerate(zip(headers + values, rows, strict=True)):
-        if len(output) != width:
+    cell_text = cache(_normalized_cell_text)
+    row_pairs = zip(header_grid + body_grid, markdown_rows, strict=True)
+    for i, (html_row, markdown_row) in enumerate(row_pairs):
+        if len(markdown_row) != width:
             raise NeedsReview("shape_mismatch")
-        for j, cell in enumerate(source):
-            if cell_text(cell) != output[j]:
-                if i < len(headers):
+        for j, cell in enumerate(html_row):
+            if cell_text(cell) != markdown_row[j]:
+                if i < header_depth:
                     raise NeedsReview("header_mismatch", row=i, column=j)
-                raise NeedsReview("body_mismatch", row=i - len(headers), column=j)
+                raise NeedsReview("body_mismatch", row=i - header_depth, column=j)
 
     columns = []
-    for column in zip(*headers, strict=True):
+    for column in zip(*header_grid, strict=True):
         # Equal labels in distinct cells are still different header levels.
         labels = tuple(
             cell_text(cell) for i, cell in enumerate(column)
@@ -156,16 +160,16 @@ def check_table(html: str, markdown: str) -> Table:
     # A repeated value from one merged cell isn't a second measurement.
     # Keep its anchor and geometry. An actual empty string remains distinct.
     body_rows: list[list[str | None]] = []
-    spans = []
-    for r, row in enumerate(values):
+    body_spans = []
+    for r, row in enumerate(body_grid):
         output_row: list[str | None] = []
         for c, cell in enumerate(row):
-            if (r and cell is values[r - 1][c]) or (c and cell is row[c - 1]):
+            if (r and cell is body_grid[r - 1][c]) or (c and cell is row[c - 1]):
                 output_row.append(None)
                 continue
-            output_row.append(rows[len(headers) + r][c])
-            height, length = _span(cell, "rowspan"), _span(cell, "colspan")
-            if height > 1 or length > 1:
-                spans.append({"row": r, "column": c, "rowspan": height, "colspan": length})
+            output_row.append(markdown_rows[header_depth + r][c])
+            rowspan, colspan = _span(cell, "rowspan"), _span(cell, "colspan")
+            if rowspan > 1 or colspan > 1:
+                body_spans.append({"row": r, "column": c, "rowspan": rowspan, "colspan": colspan})
         body_rows.append(output_row)
-    return Table(columns, body_rows, spans, len(headers))
+    return Table(columns, body_rows, body_spans, header_depth)

@@ -7,5 +7,11 @@ __pycache__/
 !examples/inspection.json
 !examples/review.json
 *.jsonl
-*.pdf
+*.[pP][dD][fF]
+*.[zZ][iI][pP]
+*.pem
+*.key
+*.log
+data/
+output/
 .env*

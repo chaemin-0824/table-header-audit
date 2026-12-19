@@ -109,31 +109,34 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertNotIn("private-report", proc.stderr)
 
-    def test_duplicate_pages_field_cannot_erase_a_table(self):
+    def assert_invalid_input(self, payload, *options):
         with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder) / "pages.json"
-            data = json.dumps(example("inspection.json"))
-            source.write_text(data[:-1] + ', "pages": []}', encoding="utf-8")
+            path = Path(folder) / "private-file.json"
+            path.write_text(payload, encoding="utf-8")
             proc = subprocess.run(
-                [sys.executable, "audit.py", str(source)],
+                [sys.executable, "audit.py", str(path), *options],
                 cwd=ROOT, capture_output=True, encoding="utf-8",
             )
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(proc.stdout, "")
-        self.assertIn("Duplicate JSON field", proc.stderr)
+        for term in ("Traceback", path.name, folder):
+            self.assertNotIn(term, proc.stderr)
+        return proc.stderr
+
+    def test_duplicate_pages_field_cannot_erase_a_table(self):
+        data = json.dumps(example("inspection.json"))
+        error = self.assert_invalid_input(data[:-1] + ', "pages": []}')
+        self.assertIn("Duplicate JSON field", error)
+
+    def test_nonfinite_numbers_are_rejected_even_in_unused_json_fields(self):
+        for value in ("NaN", "Infinity", "-Infinity", "1e999", "-1e999"):
+            with self.subTest(value=value):
+                error = self.assert_invalid_input('{"pages": [], "confidence": ' + value + '}')
+                self.assertIn("Non-finite numbers", error)
 
     def test_malformed_input_does_not_reveal_paths_or_context(self):
         data = example("inspection.json")
         data["pages"][0]["elements"][0]["content"]["text"] = "private-caption\ud800"
         for payload in (json.dumps(data), "[" * 5000 + "]" * 5000):
-            with tempfile.TemporaryDirectory() as folder:
-                path = Path(folder) / "private-file.json"
-                path.write_text(payload, encoding="utf-8")
-                proc = subprocess.run(
-                    [sys.executable, "audit.py", str(path), "--preview"],
-                    cwd=ROOT, capture_output=True, encoding="utf-8",
-                )
-            self.assertEqual(proc.returncode, 2)
-            self.assertEqual(proc.stdout, "")
-            for term in ("Traceback", "private-caption", "private-file", folder):
-                self.assertNotIn(term, proc.stderr)
+            error = self.assert_invalid_input(payload, "--preview")
+            self.assertNotIn("private-caption", error)
