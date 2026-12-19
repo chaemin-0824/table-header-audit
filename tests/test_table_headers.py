@@ -8,6 +8,11 @@ def table(head, body):
 
 
 class HeaderTests(unittest.TestCase):
+    def test_nonbreaking_space_and_unicode_line_separator_stay_in_one_cell(self):
+        html = table("<tr><td>Net&nbsp;cost</td></tr>", "<tr><td>10 EUR</td></tr>")
+        result = check_table(html, "|Net cost|\r\n|---|\r\n|10\u2028EUR|")
+        self.assertEqual(result.rows, [["10 EUR"]])
+
     def test_three_levels_preserve_distinct_equal_labels(self):
         html = table(
             '<tr><td rowspan="3">Part</td><td colspan="2">2025</td></tr>'
@@ -79,8 +84,8 @@ class HeaderTests(unittest.TestCase):
         html = table("<tr><td>A</td></tr>", "<tr><td>1</td></tr>")
         md = "|A|\n|---|\n|1|"
         for source, output, reason in [
-            (html[:-1], md, "malformed_html"),
-            (html.replace("A", "\ud800"), md, "malformed_html"),
+            (html[:-1], md, "unsupported_html"),
+            (html.replace("A", "\ud800"), md, "unsupported_html"),
             ("Unit: mm" + html, md, "text_outside_cells"),
             (html, md.replace("A", "B"), "header_mismatch"),
             (html, md.replace("1", "2"), "body_mismatch"),

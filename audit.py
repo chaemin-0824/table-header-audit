@@ -130,8 +130,12 @@ def main() -> int:
         output = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     except OSError:
         parser.error("Could not read the input file")
-    except UnicodeError:
-        parser.error("Expected valid UTF-8 text")
+    except RecursionError:
+        parser.error("JSON nesting exceeds the parser limit")
+    except UnicodeDecodeError:
+        parser.error("Expected a UTF-8 input file")
+    except UnicodeEncodeError:
+        parser.error("Output contains an invalid Unicode character")
     except ValueError as exc:
         parser.error(str(exc))
     sys.stdout.buffer.write(output)

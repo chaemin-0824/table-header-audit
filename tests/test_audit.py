@@ -121,3 +121,19 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(proc.stdout, "")
         self.assertIn("Duplicate JSON field", proc.stderr)
+
+    def test_malformed_input_does_not_reveal_paths_or_context(self):
+        data = example("inspection.json")
+        data["pages"][0]["elements"][0]["content"]["text"] = "private-caption\ud800"
+        for payload in (json.dumps(data), "[" * 5000 + "]" * 5000):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "private-file.json"
+                path.write_text(payload, encoding="utf-8")
+                proc = subprocess.run(
+                    [sys.executable, "audit.py", str(path), "--preview"],
+                    cwd=ROOT, capture_output=True, encoding="utf-8",
+                )
+            self.assertEqual(proc.returncode, 2)
+            self.assertEqual(proc.stdout, "")
+            for term in ("Traceback", "private-caption", "private-file", folder):
+                self.assertNotIn(term, proc.stderr)

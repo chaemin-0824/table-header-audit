@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import cache
 from xml.etree import ElementTree as ET
 
 # Limits on the expanded grid, not the number of tags in the input.
@@ -79,9 +80,9 @@ def _sections(html: str) -> tuple[ET.Element, ET.Element]:
     # instead of letting a forgiving HTML parser insert or move cells.
     fragment = re.sub(r"<br\s*>", "<br/>", html, flags=re.IGNORECASE)
     try:
-        root = ET.fromstring(f"<fragment>{fragment}</fragment>")
+        root = ET.fromstring(f"<fragment>{fragment}</fragment>".replace("&nbsp;", "&#160;"))
     except (ET.ParseError, UnicodeEncodeError) as exc:
-        raise NeedsReview("malformed_html") from exc
+        raise NeedsReview("unsupported_html") from exc
     if len(root.findall(".//table")) > 1:
         raise NeedsReview("multiple_tables")
     for node in root.iter():
@@ -100,7 +101,7 @@ def _sections(html: str) -> tuple[ET.Element, ET.Element]:
 
 def _markdown_rows(markdown: str) -> list[list[str]]:
     """Read only the cache's pipe table dialect. Never infer missing cells."""
-    lines = [line.strip() for line in markdown.strip().splitlines()]
+    lines = [line.strip() for line in markdown.strip().replace("\r\n", "\n").split("\n")]
     if len(lines) < 3 or r"\|" in markdown:
         raise NeedsReview("unsupported_markdown")
     rows = []
@@ -130,11 +131,13 @@ def check_table(html: str, markdown: str) -> Table:
     if len(values[0]) != width or len(rows) != len(headers) + len(values):
         raise NeedsReview("shape_mismatch")
 
+    # A large span may occupy thousands of slots. Normalize once per source cell.
+    cell_text = cache(_text)
     for i, (source, output) in enumerate(zip(headers + values, rows, strict=True)):
         if len(output) != width:
             raise NeedsReview("shape_mismatch")
         for j, cell in enumerate(source):
-            if _text(cell) != output[j]:
+            if cell_text(cell) != output[j]:
                 if i < len(headers):
                     raise NeedsReview("header_mismatch", row=i, column=j)
                 raise NeedsReview("body_mismatch", row=i - len(headers), column=j)
@@ -143,7 +146,7 @@ def check_table(html: str, markdown: str) -> Table:
     for column in zip(*headers, strict=True):
         # Equal labels in distinct cells are still different header levels.
         labels = tuple(
-            _text(cell) for i, cell in enumerate(column)
+            cell_text(cell) for i, cell in enumerate(column)
             if i == 0 or cell is not column[i - 1]
         )
         if not all(labels):
