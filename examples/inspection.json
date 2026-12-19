@@ -1,0 +1,31 @@
+{
+  "pages": [
+    {
+      "page": 12,
+      "elements": [
+        {
+          "category": "caption",
+          "content": {
+            "text": "표 2. 부재별 점검 결과"
+          }
+        },
+        {
+          "category": "table",
+          "page": 1,
+          "id": 4,
+          "content": {
+            "html": "<table><thead><tr><td rowspan=\"2\">부재</td><td colspan=\"2\">2022년</td><td colspan=\"2\">2025년</td></tr><tr><td>등급</td><td>지수</td><td>등급</td><td>지수</td></tr></thead><tbody><tr><td>받침</td><td>B</td><td>0.120</td><td>C</td><td>0.305</td></tr><tr><td>난간</td><td>A</td><td>0.035</td><td>B</td><td>0.104</td></tr></tbody></table>",
+            "markdown": "| 부재 | 2022년 | 2022년 | 2025년 | 2025년 |\n| --- | --- | --- | --- | --- |\n| 부재 | 등급 | 지수 | 등급 | 지수 |\n| 받침 | B | 0.120 | C | 0.305 |\n| 난간 | A | 0.035 | B | 0.104 |"
+          }
+        },
+        {
+          "category": "paragraph",
+          "content": {
+            "markdown": "지수는 소수점 셋째 자리까지 표시했다."
+          }
+        }
+      ]
+    }
+  ],
+  "failed_pages": []
+}

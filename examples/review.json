@@ -1,0 +1,37 @@
+{
+  "pages": [
+    {
+      "page": 8,
+      "elements": [
+        {
+          "category": "table",
+          "page": 1,
+          "id": 4,
+          "content": {
+            "html": "<table><thead><tr><td rowspan=\"2\">부재</td><td colspan=\"2\">2022년</td><td colspan=\"2\">2025년</td></tr><tr><td>등급</td><td>지수</td><td>등급</td><td>지수</td></tr></thead><tbody><tr><td>받침</td><td>B</td><td>0.120</td><td>C</td><td>0.305</td></tr><tr><td>난간</td><td>A</td><td>0.035</td><td>B</td><td>0.104</td></tr></tbody></table>",
+            "markdown": "| 부재 | 2022년 | 2022년 | 2025년 | 2025년 |\n| --- | --- | --- | --- | --- |\n| 부재 | 등급 | 지수 | 등급 | 지수 |\n| 받침 | B | 0.120 | C | 0.350 |\n| 난간 | A | 0.035 | B | 0.104 |"
+          }
+        }
+      ]
+    },
+    {
+      "page": 9,
+      "elements": [
+        {
+          "category": "table",
+          "page": 1,
+          "id": 4,
+          "content": {
+            "html": "<table><thead><tr><td colspan=\"2\">구분</td><td>수량</td></tr></thead><tbody><tr><td>동측</td><td>1층</td><td>003</td></tr></tbody></table>",
+            "markdown": "| 구분 | 구분 | 수량 |\n| --- | --- | --- |\n| 동측 | 1층 | 003 |"
+          }
+        }
+      ]
+    }
+  ],
+  "failed_pages": [
+    {
+      "page": 10
+    }
+  ]
+}
